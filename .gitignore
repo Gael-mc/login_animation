@@ -51,3 +51,6 @@ app.*.map.json
 lib/firebase_options.dart
 **/google-services.json
 **/GoogleService-Info.plist
+
+# Hito 2: ID de cliente web de Google Sign-In (no subir)
+android/app/src/main/res/values/google_sign_in.xml

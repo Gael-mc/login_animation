@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../services/product_api.dart';
 import 'login_screen.dart';
@@ -107,6 +108,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
   // Cerrar sesión en Firebase y regresar al Login
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
+    //Si entró con Google, también cerrar esa sesión
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
     if (!mounted) return;
     Navigator.pushReplacement(
       context,

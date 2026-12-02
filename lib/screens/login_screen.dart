@@ -3,6 +3,7 @@ import 'package:rive/rive.dart';
 import 'dart:async';
 //5.1 Importar Firebase Auth y la pantalla de productos
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'products_screen.dart';
 import 'signup_screen.dart';
 import 'forgot_password_dialog.dart';
@@ -132,6 +133,68 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+
+  //H2.13 Inicio de sesión con Google integrado al flujo del osito
+  static bool _googleReady = false;
+
+  Future<void> _onGoogleLogin() async {
+    if (_isLoading) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _isHandsUp?.change(false);
+    _isChecking?.change(false);
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final google = GoogleSignIn.instance;
+      //initialize() solo una vez; en Android toma el ID de cliente web
+      //del recurso default_web_client_id
+      if (!_googleReady) {
+        await google.initialize();
+        _googleReady = true;
+      }
+      //Abre el selector de cuentas de Google
+      final account = await google.authenticate();
+      //Con el idToken de Google se crea la credencial para Firebase
+      final credential = GoogleAuthProvider.credential(
+        idToken: account.authentication.idToken,
+      );
+      await FirebaseAuth.instance.signInWithCredential(credential);
+
+      //Igual que el login normal: el osito celebra y navega al catálogo
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      _trigSuccess?.fire();
+      await Future.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ProductsScreen()),
+      );
+    } on GoogleSignInException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      //Si el usuario cerró el selector no es un error
+      if (e.code == GoogleSignInExceptionCode.canceled) return;
+      debugPrint('Google Sign-In: ${e.code} ${e.description}');
+      _showLoginError('No se pudo iniciar sesión con Google.');
+      _trigFail?.fire();
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint('Google Sign-In: $e');
+      setState(() {
+        _isLoading = false;
+      });
+      _showLoginError('No se pudo iniciar sesión con Google.');
+      _trigFail?.fire();
+    }
+  }
 
   //2.2 Crear los oyentes (listeners)
   @override
@@ -311,7 +374,30 @@ class _LoginScreenState extends State<LoginScreen> {
                           style: TextStyle(color: Colors.white, fontSize: 18),
                         ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 12),
+                //H2.14 Botón "Continuar con Google"
+                OutlinedButton.icon(
+                  onPressed: _onGoogleLogin,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: Size(screenSize.width, 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Text(
+                    'G',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4285F4),
+                    ),
+                  ),
+                  label: const Text(
+                    'Continuar con Google',
+                    style: TextStyle(fontSize: 16, color: Colors.black87),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 SizedBox(
                   width: screenSize.width,
                   child: Row(

@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter/services.dart';
 
 import '../services/product_api.dart';
@@ -19,6 +20,10 @@ class SettingsScreen extends StatelessWidget {
 
   Future<void> _logout(BuildContext context) async {
     await FirebaseAuth.instance.signOut();
+    //Si entró con Google, también cerrar esa sesión
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
     if (!context.mounted) return;
     //Regresar al Login quitando todas las pantallas anteriores
     Navigator.pushAndRemoveUntil(

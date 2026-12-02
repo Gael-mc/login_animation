@@ -15,6 +15,29 @@ class _ProductsScreenState extends State<ProductsScreen> {
   // Se guarda el Future para no repetir la petición en cada rebuild
   late Future<List<dynamic>> _productsFuture;
 
+  //H2.6 Estado del buscador y del filtro por categoría
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+  String? _selectedCategory; // null = Todas
+
+  //Aplica el texto del buscador y el chip seleccionado
+  List<dynamic> _applyFilters(List<dynamic> products) {
+    return products.where((p) {
+      final name = p['name'].toString().toLowerCase();
+      final category = p['category']?['category'];
+      final matchesName = name.contains(_query.toLowerCase());
+      final matchesCategory =
+          _selectedCategory == null || category == _selectedCategory;
+      return matchesName && matchesCategory;
+    }).toList();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,21 +92,86 @@ class _ProductsScreenState extends State<ProductsScreen> {
           if (products.isEmpty) {
             return const Center(child: Text('No hay productos'));
           }
-          //H2.4 Catálogo en cuadrícula de tarjetas
-          return RefreshIndicator(
-            onRefresh: () async => _reload(),
-            child: GridView.builder(
-              padding: const EdgeInsets.all(12),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 0.62,
+          //Categorías sin repetir para los chips
+          final categories = products
+              .map((p) => p['category']?['category'])
+              .whereType<String>()
+              .toSet()
+              .toList()
+            ..sort();
+          final visible = _applyFilters(products);
+
+          return Column(
+            children: [
+              //H2.6 Barra de búsqueda por nombre
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (value) => setState(() => _query = value.trim()),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar videojuegos, consolas...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    filled: true,
+                    fillColor: Colors.white,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(30),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
               ),
-              itemCount: products.length,
-              itemBuilder: (context, index) =>
-                  ProductCard(product: products[index]),
-            ),
+              //H2.7 Chips para filtrar por categoría
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final cat in [null, ...categories])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(cat ?? 'Todas'),
+                          selected: _selectedCategory == cat,
+                          onSelected: (_) =>
+                              setState(() => _selectedCategory = cat),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: visible.isEmpty
+                    ? const Center(child: Text('No hay productos que coincidan'))
+                    //H2.4 Catálogo en cuadrícula de tarjetas
+                    : RefreshIndicator(
+                        onRefresh: () async => _reload(),
+                        child: GridView.builder(
+                          padding: const EdgeInsets.all(12),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 12,
+                            crossAxisSpacing: 12,
+                            childAspectRatio: 0.62,
+                          ),
+                          itemCount: visible.length,
+                          itemBuilder: (context, index) =>
+                              ProductCard(product: visible[index]),
+                        ),
+                      ),
+              ),
+            ],
           );
         },
       ),

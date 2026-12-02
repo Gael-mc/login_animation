@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../services/product_api.dart';
 import 'login_screen.dart';
 import 'product_form_screen.dart';
+import 'settings_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -120,6 +121,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
       appBar: AppBar(
         title: const Text('Tienda de Videojuegos'),
         actions: [
+          //H2.12 Acceso a Configuración (gafete de perfil)
+          IconButton(
+            tooltip: 'Configuración',
+            icon: const Icon(Icons.settings),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),

@@ -1,25 +1,11 @@
-import 'dart:convert';
-
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 
+import '../services/product_api.dart';
 import 'login_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
-
-  // 6.1 Parámetro clave: URL base de la API de Spring Boot (puerto 8090)
-  // - Web / iOS Simulator / macOS / Windows: http://localhost:8090
-  // - Emulador Android: 10.0.2.2 apunta a la PC (http://10.0.2.2:8090)
-  // - Celular físico: usar la IP de tu computadora (ej. http://192.168.1.X:8090)
-  static String get baseUrl {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:8090';
-    }
-    return 'http://localhost:8090';
-  }
 
   @override
   State<ProductsScreen> createState() => _ProductsScreenState();
@@ -32,27 +18,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
   @override
   void initState() {
     super.initState();
-    _productsFuture = fetchProducts();
+    _productsFuture = ProductApi.fetchProducts();
   }
 
-  // 6.2 Función para pedir la lista de productos al endpoint GET /products
-  Future<List<dynamic>> fetchProducts() async {
-    final response = await http.get(
-      Uri.parse('${ProductsScreen.baseUrl}/products'),
-    );
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as List<dynamic>;
-    } else {
-      throw Exception(
-        'Error al cargar productos de la API (${response.statusCode})',
-      );
-    }
-  }
-
-  // Reintentar la petición si falló
-  void _retry() {
+  //Volver a pedir los productos (botón Reintentar y después de cambios)
+  void _reload() {
     setState(() {
-      _productsFuture = fetchProducts();
+      _productsFuture = ProductApi.fetchProducts();
     });
   }
 
@@ -68,8 +40,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final userEmail = FirebaseAuth.instance.currentUser?.email;
     return Scaffold(
+      backgroundColor: const Color(0xFFF4F6FB),
       appBar: AppBar(
         title: const Text('Tienda de Videojuegos'),
         actions: [
@@ -80,74 +52,192 @@ class _ProductsScreenState extends State<ProductsScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (userEmail != null)
-            Padding(
+      body: FutureBuilder<List<dynamic>>(
+        future: _productsFuture,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          //H2.3 Error de red amigable con botón "Reintentar"
+          if (snapshot.hasError) {
+            return ServerUnavailableView(
+              isServerDown: snapshot.error is ServerUnavailableException,
+              onRetry: _reload,
+            );
+          }
+          final products = snapshot.data ?? [];
+          if (products.isEmpty) {
+            return const Center(child: Text('No hay productos'));
+          }
+          //H2.4 Catálogo en cuadrícula de tarjetas
+          return RefreshIndicator(
+            onRefresh: () async => _reload(),
+            child: GridView.builder(
               padding: const EdgeInsets.all(12),
-              child: Text('Sesión iniciada como: $userEmail'),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: 0.62,
+              ),
+              itemCount: products.length,
+              itemBuilder: (context, index) =>
+                  ProductCard(product: products[index]),
             ),
-          Expanded(
-            // 6.3 FutureBuilder: espera la respuesta de la API y dibuja el resultado
-            child: FutureBuilder<List<dynamic>>(
-              future: _productsFuture,
-              builder: (context, snapshot) {
-                // Mientras responde el servidor, mostrar indicador de carga
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                // Si hubo un error de conexión
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.cloud_off, size: 48),
-                          const SizedBox(height: 10),
-                          Text(
-                            'Error: ${snapshot.error}',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 10),
-                          ElevatedButton(
-                            onPressed: _retry,
-                            child: const Text('Reintentar'),
-                          ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+//H2.5 Tarjeta moderna: imagen (imageUrl), nombre, categoría, precio e indicador de stock
+class ProductCard extends StatelessWidget {
+  final Map<String, dynamic> product;
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  const ProductCard({super.key, required this.product, this.onEdit, this.onDelete});
+
+  @override
+  Widget build(BuildContext context) {
+    final category = product['category']?['category'] ?? 'Sin categoría';
+    final stock = (product['stock'] as num?)?.toInt() ?? 0;
+    final imageUrl = (product['imageUrl'] ?? '').toString();
+
+    return Card(
+      elevation: 3,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        onTap: onEdit,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  //Imagen desde Supabase Storage con errorBuilder
+                  Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    loadingBuilder: (context, child, progress) => progress == null
+                        ? child
+                        : const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                    errorBuilder: (context, error, stack) => Container(
+                      color: Colors.blueGrey.shade50,
+                      child: const Icon(Icons.image_not_supported, size: 40, color: Colors.blueGrey),
+                    ),
+                  ),
+                  Positioned(top: 8, left: 8, child: StockBadge(stock: stock)),
+                  if (onEdit != null || onDelete != null)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: PopupMenuButton<String>(
+                        icon: const CircleAvatar(
+                          radius: 14,
+                          backgroundColor: Colors.white70,
+                          child: Icon(Icons.more_vert, size: 18, color: Colors.black87),
+                        ),
+                        onSelected: (value) =>
+                            value == 'edit' ? onEdit?.call() : onDelete?.call(),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('Editar')),
+                          PopupMenuItem(value: 'delete', child: Text('Eliminar')),
                         ],
                       ),
                     ),
-                  );
-                }
-
-                final products = snapshot.data ?? [];
-                if (products.isEmpty) {
-                  return const Center(child: Text('No hay productos'));
-                }
-
-                // 6.4 Mostrar los elementos de la base de datos en una lista sencilla
-                return ListView.builder(
-                  itemCount: products.length,
-                  itemBuilder: (context, index) {
-                    final product = products[index];
-                    final category = product['category']?['category'];
-                    return ListTile(
-                      leading: CircleAvatar(
-                        child: Text('${product['productId']}'),
-                      ),
-                      title: Text(product['name'].toString()),
-                      subtitle: Text(
-                        '${category ?? 'Sin categoría'} • Stock: ${product['stock']}',
-                      ),
-                      trailing: Text('\$${product['price']}'),
-                    );
-                  },
-                );
-              },
+                ],
+              ),
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    product['name'].toString(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(category, style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+                  const SizedBox(height: 6),
+                  Text(
+                    formatPrice(product['price']),
+                    style: const TextStyle(
+                      color: Color(0xFF1565C0),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+//Indicador de stock: rojo sin stock, naranja "Poco stock" (< 50), verde disponible
+class StockBadge extends StatelessWidget {
+  final int stock;
+  const StockBadge({super.key, required this.stock});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = stock == 0
+        ? ('Sin stock', Colors.red)
+        : stock < 50
+            ? ('Poco stock: $stock', Colors.orange)
+            : ('Stock: $stock', Colors.green);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
+      child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+//Vista que se muestra si Spring Boot está apagado
+class ServerUnavailableView extends StatelessWidget {
+  final bool isServerDown;
+  final VoidCallback onRetry;
+  const ServerUnavailableView({super.key, required this.isServerDown, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off, size: 72, color: Colors.blueGrey.shade300),
+            const SizedBox(height: 16),
+            Text(
+              isServerDown ? 'Servidor no disponible' : 'No se pudieron cargar los productos',
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'No pudimos conectar con la tienda. Revisa que el servidor esté encendido e inténtalo de nuevo.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
       ),
     );
   }

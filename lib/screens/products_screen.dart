@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/product_api.dart';
 import 'login_screen.dart';
+import 'product_form_screen.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -51,6 +52,57 @@ class _ProductsScreenState extends State<ProductsScreen> {
     });
   }
 
+  //Categorías conocidas (id -> nombre), se llenan con la última respuesta de la API
+  Map<int, String> _categories = {};
+
+  //H2.9 Abrir el formulario para crear (sin producto) o editar (con producto)
+  Future<void> _openForm([Map<String, dynamic>? product]) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProductFormScreen(product: product, categories: _categories),
+      ),
+    );
+    if (changed == true) {
+      _reload();
+      _showMessage(product == null ? 'Producto creado' : 'Producto actualizado');
+    }
+  }
+
+  //H2.10 Eliminar con confirmación (DELETE /products/{id})
+  Future<void> _confirmDelete(Map<String, dynamic> product) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar producto'),
+        content: Text('¿Eliminar "${product['name']}"? Esta acción no se puede deshacer.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ProductApi.deleteProduct(product['productId'] as int);
+      _reload();
+      _showMessage('Producto eliminado');
+    } catch (e) {
+      _showMessage('$e', error: true);
+    }
+  }
+
+  void _showMessage(String text, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), backgroundColor: error ? Colors.red : Colors.green),
+    );
+  }
+
   // Cerrar sesión en Firebase y regresar al Login
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
@@ -74,6 +126,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
             onPressed: _logout,
           ),
         ],
+      ),
+      //Botón para dar de alta un producto nuevo (POST)
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openForm(),
+        icon: const Icon(Icons.add),
+        label: const Text('Agregar'),
       ),
       body: FutureBuilder<List<dynamic>>(
         future: _productsFuture,
@@ -100,6 +158,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
               .toList()
             ..sort();
           final visible = _applyFilters(products);
+          //Guardar las categorías para el formulario de productos
+          _categories = {
+            for (final p in products)
+              if (p['categoryId'] != null && p['category']?['category'] != null)
+                (p['categoryId'] as num).toInt(): p['category']['category'] as String,
+          };
 
           return Column(
             children: [
@@ -166,8 +230,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             childAspectRatio: 0.62,
                           ),
                           itemCount: visible.length,
-                          itemBuilder: (context, index) =>
-                              ProductCard(product: visible[index]),
+                          itemBuilder: (context, index) => ProductCard(
+                            product: visible[index],
+                            onEdit: () => _openForm(visible[index]),
+                            onDelete: () => _confirmDelete(visible[index]),
+                          ),
                         ),
                       ),
               ),

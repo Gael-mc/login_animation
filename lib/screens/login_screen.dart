@@ -196,6 +196,60 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  //E.1 Inicio de sesión con GitHub (proveedor asignado) con el flujo del osito
+  Future<void> _onGithubLogin() async {
+    if (_isLoading) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _isHandsUp?.change(false);
+    _isChecking?.change(false);
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      //E.2 Firebase abre la página de autorización de GitHub en el navegador
+      //y regresa a la app con la sesión iniciada
+      final provider = GithubAuthProvider()..addScope('read:user');
+      await FirebaseAuth.instance.signInWithProvider(provider);
+
+      //E.3 Igual que los otros logins: el osito celebra y navega al catálogo
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      _trigSuccess?.fire();
+      await Future.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const ProductsScreen()),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+      });
+      debugPrint('GitHub Sign-In: ${e.code} ${e.message}');
+      //E.4 Si el usuario cierra el navegador no es un error
+      if (e.code == 'web-context-canceled' || e.code == 'canceled') return;
+      _showLoginError(
+        e.code == 'account-exists-with-different-credential'
+            ? 'Ese correo ya entra con otro proveedor (Google o correo).'
+            : 'No se pudo iniciar sesión con GitHub.',
+      );
+      _trigFail?.fire();
+    } catch (e) {
+      if (!mounted) return;
+      debugPrint('GitHub Sign-In: $e');
+      setState(() {
+        _isLoading = false;
+      });
+      _showLoginError('No se pudo iniciar sesión con GitHub.');
+      _trigFail?.fire();
+    }
+  }
+
   //2.2 Crear los oyentes (listeners)
   @override
   void initState() {
@@ -395,6 +449,28 @@ class _LoginScreenState extends State<LoginScreen> {
                   label: const Text(
                     'Continuar con Google',
                     style: TextStyle(fontSize: 16, color: Colors.black87),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                //E.5 Botón "Continuar con GitHub"
+                MaterialButton(
+                  onPressed: _onGithubLogin,
+                  minWidth: screenSize.width,
+                  height: 50,
+                  color: const Color(0xFF24292F),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.code, color: Colors.white),
+                      SizedBox(width: 10),
+                      Text(
+                        'Continuar con GitHub',
+                        style: TextStyle(color: Colors.white, fontSize: 16),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
